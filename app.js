@@ -4,6 +4,11 @@
    ============================================================ */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* ---------------- CONSTANTS & STATE ---------------- */
 const GRID = 22, CELL = 4;
@@ -32,11 +37,24 @@ camera.position.set(46, 42, 52);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
+
+// PBR environment reflections (generated once — towers & glass reflect like real games)
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 1.0;
+
+// post-processing chain: render → bloom (glow) → output (tonemapping + sRGB)
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.6, 0.85);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -92,40 +110,83 @@ const islandBase = new THREE.Mesh(
 islandBase.position.y = -1.42;
 scene.add(islandBase);
 
-// animated ocean (custom shader: swells + ripples + sparkle)
+// animated ocean — Gerstner waves + fresnel + sun glitter + shore foam
+// (the same technique stack used by AAA / VR games)
 const waterU = {
   uTime: { value: 0 },
   uNight: { value: 0 },
-  uDeep: { value: new THREE.Color(0x2e6da3) },
-  uShallow: { value: new THREE.Color(0x5fa8cf) },
+  uDeep: { value: new THREE.Color(0x1b5a8e) },
+  uShallow: { value: new THREE.Color(0x4fa3c7) },
   uSky: { value: new THREE.Color(0xbcd9f2) },
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uSunColor: { value: new THREE.Color(0xfff1d6) },
+  uIslandR: { value: 60.0 },
 };
 const waterMat = new THREE.ShaderMaterial({
   uniforms: waterU,
   vertexShader: `
     uniform float uTime;
     varying vec3 vW;
+    varying vec3 vN;
+    // classic Gerstner wave: sharp trochoidal crests like real oceans
+    vec3 gerstner(vec2 xz, vec2 dir, float steep, float wl, float t,
+                  inout vec3 tangent, inout vec3 binormal){
+      float k = 6.28318 / wl;
+      float c = sqrt(9.8 / k);
+      vec2 d = normalize(dir);
+      float f = k * (dot(d, xz) - c * t);
+      float a = steep / k;
+      float sf = sin(f), cf = cos(f);
+      tangent   += vec3(-d.x*d.x*steep*sf, d.x*steep*cf, -d.x*d.y*steep*sf);
+      binormal  += vec3(-d.x*d.y*steep*sf, d.y*steep*cf, -d.y*d.y*steep*sf);
+      return vec3(d.x * a * cf, a * sf, d.y * a * cf);
+    }
     void main(){
-      vec3 p = position;
-      p.z += sin(p.x * 0.08 + uTime) * 0.16 + cos(p.y * 0.06 + uTime * 1.3) * 0.16;
-      vec4 wp = modelMatrix * vec4(p, 1.0);
-      vW = wp.xyz;
-      gl_Position = projectionMatrix * viewMatrix * wp;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vec3 tangent  = vec3(1.0, 0.0, 0.0);
+      vec3 binormal = vec3(0.0, 0.0, 1.0);
+      vec3 p = wp.xyz;
+      p += gerstner(p.xz, vec2( 1.0,  0.3), 0.14, 27.0, uTime, tangent, binormal);
+      p += gerstner(p.xz, vec2(-0.6,  1.0), 0.11, 15.0, uTime, tangent, binormal);
+      p += gerstner(p.xz, vec2( 0.3, -0.8), 0.14,  8.0, uTime, tangent, binormal);
+      p += gerstner(p.xz, vec2(-1.0, -0.4), 0.10,  4.5, uTime, tangent, binormal);
+      vN = normalize(cross(binormal, tangent));
+      vW = p;
+      gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }`,
   fragmentShader: `
-    uniform float uTime, uNight;
-    uniform vec3 uDeep, uShallow, uSky;
+    uniform float uTime, uNight, uIslandR;
+    uniform vec3 uDeep, uShallow, uSky, uSunDir, uSunColor;
     varying vec3 vW;
+    varying vec3 vN;
     void main(){
-      float rip = sin(vW.x * 0.35 + uTime * 1.1) * sin(vW.z * 0.28 - uTime * 0.8);
-      vec3 col = mix(uDeep, uShallow, smoothstep(-0.7, 0.9, rip));
-      float spark = pow(max(sin(vW.x * 1.6 + uTime * 2.0) * sin(vW.z * 1.4 - uTime * 1.5), 0.0), 24.0);
-      col += vec3(1.0, 0.98, 0.9) * spark * 0.3 * (1.0 - uNight * 0.9);
-      col *= (1.0 - uNight * 0.72);
+      vec3 V = normalize(cameraPosition - vW);
+      vec3 N = normalize(vN);
+      // fine ripple detail layered on the Gerstner normals
+      float r1 = sin(vW.x * 2.1 + uTime * 2.0) * cos(vW.z * 1.7 - uTime * 1.6);
+      float r2 = sin(vW.z * 2.6 - uTime * 1.7) * cos(vW.x * 2.2 + uTime * 1.9);
+      N = normalize(N + vec3(r1, 0.0, r2) * 0.09);
+      // fresnel: grazing angles reflect the sky, looking down shows deep water
+      float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+      vec3 base = mix(uDeep, uShallow, 0.35 + 0.28 * r1);
+      vec3 col = mix(base, uSky, clamp(fres * 0.9, 0.0, 1.0));
+      // sun specular streak + micro glitter
+      vec3 H = normalize(uSunDir + V);
+      float ndh = max(dot(N, H), 0.0);
+      col += uSunColor * pow(ndh, 220.0) * 1.3 * (1.0 - uNight * 0.85);
+      col += vec3(1.0, 0.98, 0.9) * pow(ndh, 900.0) * 0.7 * (1.0 - uNight);
+      // shallow tint + animated foam ring around the island's shoreline
+      float d = length(vW.xz);
+      col = mix(col, uShallow, smoothstep(uIslandR + 7.0, uIslandR, d) * 0.4);
+      float band = smoothstep(uIslandR + 5.0, uIslandR + 1.5, d) * smoothstep(uIslandR - 2.0, uIslandR + 1.0, d);
+      float fn = sin(d * 5.5 - uTime * 2.4) * 0.5 + 0.5;
+      float foam = band * (0.4 + 0.6 * fn);
+      col = mix(col, vec3(0.94, 0.97, 0.98) * (1.0 - uNight * 0.55), foam * 0.8);
+      col *= (1.0 - uNight * 0.6);
       gl_FragColor = vec4(col, 1.0);
     }`,
 });
-const water = new THREE.Mesh(new THREE.PlaneGeometry(900, 900, 96, 96), waterMat);
+const water = new THREE.Mesh(new THREE.PlaneGeometry(900, 900, 128, 128), waterMat);
 water.rotation.x = -Math.PI / 2;
 water.position.y = -0.42;
 scene.add(water);
@@ -737,6 +798,12 @@ function applyNight(t) {
   sun.intensity = 1.7 * (1 - t) + 0.08 * t;
   hemi.intensity = 0.95 * (1 - t) + 0.22 * t;
   for (const m of glowMats) m.emissiveIntensity = m.userData.baseIntensity + t * 1.8;
+  // water sun + modern-game post FX
+  waterU.uSunDir.value.copy(sun.position).normalize();
+  waterU.uSunColor.value.copy(sun.color);
+  scene.environmentIntensity = 1.0 - t * 0.78;
+  bloomPass.strength = 0.32 + t * 0.3;      // lamps & windows glow more at night
+  renderer.toneMappingExposure = 1.0 - t * 0.12;
 }
 function toggleNight() {
   state.nightTarget = state.nightTarget ? 0 : 1;
@@ -843,6 +910,7 @@ window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
 });
 window.addEventListener('keydown', e => {
   const toolKeys = ['road', 'house', 'apartment', 'tower', 'park'];
@@ -857,6 +925,7 @@ window.addEventListener('keydown', e => {
 
 /* ---------------- BUTTONS ---------------- */
 document.getElementById('btn-night').addEventListener('click', toggleNight);
+document.getElementById('btn-quality').addEventListener('click', toggleQuality);
 document.getElementById('btn-save').addEventListener('click', () => saveCity());
 document.getElementById('btn-load').addEventListener('click', loadCity);
 document.getElementById('btn-new').addEventListener('click', () => clearCity());
@@ -943,7 +1012,22 @@ function animate() {
     applyNight(state.nightT);
   }
 
-  renderer.render(scene, camera);
+  composer.render();
+}
+
+/* ---------------- GRAPHICS QUALITY TOGGLE ---------------- */
+let hiQuality = true;
+function toggleQuality() {
+  hiQuality = !hiQuality;
+  bloomPass.enabled = hiQuality;
+  const pr = hiQuality ? Math.min(devicePixelRatio, 1.75) : 1;
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  composer.setSize(innerWidth, innerHeight);
+  const b = document.getElementById('btn-quality');
+  b.classList.toggle('active', hiQuality);
+  b.querySelector('b').textContent = hiQuality ? 'Cao' : 'Thấp';
+  toast(hiQuality ? 'Đồ họa: Cao — bloom, sóng chi tiết' : 'Đồ họa: Thấp — máy mát hơn, pin trâu hơn');
 }
 
 /* ---------------- INIT ---------------- */
