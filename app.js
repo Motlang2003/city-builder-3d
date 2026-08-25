@@ -266,8 +266,9 @@ scene.add(grid);
 const keyOf = (x, z) => x + ',' + z;
 const inBounds = (x, z) => x >= -GRID / 2 && x < GRID / 2 && z >= -GRID / 2 && z < GRID / 2;
 const worldPos = (x, z) => ({ wx: x * CELL + CELL / 2, wz: z * CELL + CELL / 2 });
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+// NOTE: function declarations (hoisted) — the environment section above uses them
+function rand(a, b) { return a + Math.random() * (b - a); }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 const easeOutBack = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 
 function mat(color, opts = {}) {
