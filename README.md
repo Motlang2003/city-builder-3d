@@ -15,7 +15,6 @@ Mô phỏng xây dựng thành phố 3D tương tác trên hòn đảo giữa đ
 Cần serve qua HTTP (ES modules):
 
 ```bash
-cd city-builder
 python3 -m http.server 8123
 # mở http://localhost:8123
 ```
@@ -35,4 +34,11 @@ python3 -m http.server 8123
 
 ## Deploy (Vercel)
 
-Repo này deploy tĩnh. Trên Vercel, đặt **Root Directory = `city-builder`**, framework preset = *Other*. Không cần build command.
+Site tĩnh thuần, `index.html` nằm ngay **gốc repo** — import repo vào Vercel với thiết lập mặc định là chạy ngay:
+- Framework Preset: *Other*
+- Build Command: *(để trống)*
+- Output Directory: *(để trống)*
+- Root Directory: *(để trống — KHÔNG đặt gì)*
+
+Mỗi lần `git push` lên `main` là Vercel tự động deploy lại.
+
