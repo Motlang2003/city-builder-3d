@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Thành Phố 3D — City Builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b1220; --panel:rgba(13,20,36,.72); --border:rgba(255,255,255,.09);
+    --text:#e8edf6; --dim:#93a1b8; --accent:#34d399; --danger:#f87171;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:var(--bg);
+    font-family:'Outfit',system-ui,sans-serif;color:var(--text)}
+  canvas{display:block}
+
+  .glass{background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid var(--border);border-radius:18px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+
+  #hud{position:fixed;top:16px;left:16px;padding:14px 18px;min-width:230px;z-index:10}
+  #hud h1{font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--accent);margin-bottom:10px}
+  .stat{display:flex;justify-content:space-between;align-items:baseline;gap:24px;padding:3px 0}
+  .stat span{font-size:12px;color:var(--dim)}
+  .stat strong{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+  #money.pulse{animation:pulse .5s ease}
+  @keyframes pulse{0%{color:var(--accent);transform:scale(1.12)}100%{transform:scale(1)}}
+
+  #toolbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;
+    display:flex;gap:8px;padding:10px;align-items:center}
+  .tools-group{display:flex;gap:8px}
+  .divider{width:1px;height:44px;background:var(--border);margin:0 4px}
+  .tool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+    width:70px;height:62px;border-radius:14px;border:1px solid transparent;cursor:pointer;
+    background:rgba(255,255,255,.04);color:var(--dim);transition:all .18s ease;user-select:none}
+  .tool:hover{background:rgba(255,255,255,.09);color:var(--text);transform:translateY(-2px)}
+  .tool.active{border-color:var(--accent);color:var(--accent);background:rgba(52,211,153,.12)}
+  .tool.active.danger-active{border-color:var(--danger);color:var(--danger);background:rgba(248,113,113,.12)}
+  .tool svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.5;
+    stroke-linecap:round;stroke-linejoin:round}
+  .tool b{font-size:11px;font-weight:600}
+  .action{display:flex;align-items:center;justify-content:center;gap:6px;height:40px;
+    padding:0 14px;border-radius:12px;cursor:pointer;font-family:inherit;font-size:12.5px;
+    font-weight:600;color:var(--dim);background:rgba(255,255,255,.04);
+    border:1px solid var(--border);transition:all .18s ease}
+  .action:hover{color:var(--text);background:rgba(255,255,255,.09)}
+  .action svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.5;
+    stroke-linecap:round;stroke-linejoin:round}
+
+  #hint{position:fixed;top:16px;right:16px;z-index:10;padding:10px 16px;
+    font-size:12px;color:var(--dim);line-height:1.9}
+  #hint kbd{display:inline-block;padding:1px 6px;border-radius:5px;font-size:11px;
+  #toast-wrap{position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:20;
+    display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+  .toast{padding:10px 18px;border-radius:12px;font-size:13px;font-weight:600;
+    animation:toastIn .25s cubic-bezier(.2,1.4,.4,1);white-space:nowrap}
+  .toast.err{background:rgba(127,29,29,.92);border:1px solid rgba(248,113,113,.4)}
+  .toast.ok{background:rgba(6,78,59,.92);border:1px solid rgba(52,211,153,.4)}
+  @keyframes toastIn{from{opacity:0;transform:translateY(-10px) scale(.92)}to{opacity:1}}
+  .toast.out{animation:toastOut .3s ease forwards}
+  @keyframes toastOut{to{opacity:0;transform:translateY(-8px)}}
+
+  #intro{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 40%,#16233d 0%,#0b1220 70%);transition:opacity .6s ease}
+  #intro.hide{opacity:0;pointer-events:none}
+  #intro .card{text-align:center;max-width:520px;padding:48px}
+  #intro h2{font-size:42px;font-weight:700;letter-spacing:-.03em;line-height:1.1;margin-bottom:14px}
+  #intro h2 em{font-style:normal;color:var(--accent)}
+  #intro p{color:var(--dim);font-size:15px;line-height:1.7;margin-bottom:28px}
+  #start-btn{font-family:inherit;font-size:15px;font-weight:700;color:#06281c;
+    background:var(--accent);border:none;border-radius:999px;padding:14px 36px;cursor:pointer;
+    transition:transform .18s ease,box-shadow .18s ease}
+  #start-btn:hover{transform:translateY(-2px);box-shadow:0 14px 34px rgba(52,211,153,.35)}
+
+  @media (max-width:760px){
+    #hint{display:none}
+    #toolbar{max-width:96vw;overflow-x:auto}
+    .tool{width:58px;height:56px}
+    #hud{min-width:180px;padding:10px 14px}
+  }
+</style>
+</head>
+<body>
+
+<div id="intro">
+  <div class="card">
+    <h2>Xây dựng <em>thành phố</em><br>của riêng bạn</h2>
+    <p>Mô phỏng 3D tương tác trên một hòn đảo giữa đại dương: vẽ đường phố,
+       dựng nhà cửa, trồng công viên, ngắm mây trôi, sóng nước, hoàng hôn
+       và thành phố lên đèn về đêm.</p>
+    <button id="start-btn">Bắt đầu xây dựng</button>
+  </div>
+</div>
+
+<div id="hud" class="glass">
+  <h1>Thành phố của bạn</h1>
+  <div class="stat"><span>Ngân sách</span><strong id="money">$20,000</strong></div>
+  <div class="stat"><span>Dân số</span><strong id="population">0</strong></div>
+  <div class="stat"><span>Công trình</span><strong id="building-count">0</strong></div>
+</div>
+
+<div id="hint" class="glass">
+  <kbd>Kéo trái</kbd> xoay camera &nbsp;·&nbsp; <kbd>Lăn chuột</kbd> thu phóng &nbsp;·&nbsp; <kbd>Kéo phải</kbd> di chuyển<br>
+  <kbd>Shift</kbd> + kéo để vẽ đường liên tục &nbsp;·&nbsp; <kbd>Ctrl+Z</kbd> hoàn tác<br>
+  <kbd>D</kbd> ngày / đêm &nbsp;·&nbsp; phím <kbd>1–6</kbd> đổi công cụ nhanh
+</div>
+
+<div id="toolbar" class="glass">
+  <div class="tools-group" id="build-tools"></div>
+  <div class="divider"></div>
+  <div class="tools-group">
+    <button class="tool" id="btn-night" title="Chuyển ngày / đêm (D)">
+      <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+      <b>Đêm</b>
+    </button>
+    <button class="action" id="btn-save" title="Lưu thành phố">
+      <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>Lưu
+    </button>
+    <button class="action" id="btn-load" title="Tải thành phố đã lưu">
+      <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Tải
+    </button>
+    <button class="action" id="btn-new" title="Thành phố mới">
+      <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2m1 0v14a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V6"/></svg>Xóa hết
+    </button>
+  </div>
+</div>
+
+<div id="toast-wrap"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
+
